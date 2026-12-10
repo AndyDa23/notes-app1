@@ -6,53 +6,58 @@ import {
   Get,
   NotFoundException,
   Param,
+  ParseIntPipe,
   Post,
   Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
+
 import { AuthGuard } from './auth';
 import { DbService } from './db.service';
+
 
 @Controller('notes')
 @UseGuards(AuthGuard)
 export class NotesController {
+
   constructor(private db: DbService) {}
 
-  // Notițele mele, cu căutare după conținut
+
   @Get()
-  async list(@Req() req, @Query('search') search = '') {
-    try {
-      if (search.length > 50) {
-        throw new BadRequestException('Search text is too long');
-      }
+  async list(
+    @Req() req,
+    @Query('search') search = '',
+  ) {
 
-      const result = await this.db.query(
-        `SELECT id, title, content, is_public, created_at
-         FROM notes
-         WHERE user_id = $1
-         AND content ILIKE $2
-         ORDER BY id DESC`,
-        [req.user.sub, `%${search}%`],
+    if (search.length > 50) {
+      throw new BadRequestException(
+        'Search text is too long',
       );
-
-      return result.rows;
-
-    } catch (err) {
-      console.error(err);
-
-      if (err instanceof BadRequestException) {
-        throw err;
-      }
-
-      throw new BadRequestException('Internal server error');
     }
+
+
+    const result = await this.db.query(
+      `SELECT id, title, content, is_public, created_at
+       FROM notes
+       WHERE user_id = $1
+       AND content ILIKE $2
+       ORDER BY id DESC`,
+      [
+        req.user.sub,
+        `%${search}%`,
+      ],
+    );
+
+
+    return result.rows;
   }
 
 
-  // Notițele publice ale tuturor utilizatorilor
+
   @Get('public')
   async listPublic() {
+
     const result = await this.db.query(
       `SELECT n.id, n.title, n.content, n.created_at, u.username
        FROM notes n
@@ -61,23 +66,43 @@ export class NotesController {
        ORDER BY n.id DESC`,
     );
 
+
     return result.rows;
   }
 
 
+
+
+  // Только свои заметки
   @Get(':id')
-  async get(@Param('id') id: string) {
+  async get(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req,
+  ) {
+
     const result = await this.db.query(
-      'SELECT id, title, content, is_public, created_at FROM notes WHERE id = $1',
-      [id],
+      `SELECT id, title, content, is_public, created_at
+       FROM notes
+       WHERE id = $1
+       AND user_id = $2`,
+      [
+        id,
+        req.user.sub,
+      ],
     );
 
+
     if (result.rows.length === 0) {
-      throw new NotFoundException('Notița nu există');
+      throw new NotFoundException(
+        'Notița nu există',
+      );
     }
+
 
     return result.rows[0];
   }
+
+
 
 
   @Post()
@@ -90,14 +115,17 @@ export class NotesController {
       isPublic?: boolean;
     },
   ) {
+
+
     if (!body.title || !body.content) {
       throw new BadRequestException(
         'Completează titlul și conținutul',
       );
     }
 
+
     const result = await this.db.query(
-      `INSERT INTO notes 
+      `INSERT INTO notes
        (user_id, title, content, is_public)
        VALUES ($1, $2, $3, $4)
        RETURNING id, title, content, is_public, created_at`,
@@ -109,19 +137,41 @@ export class NotesController {
       ],
     );
 
+
     return result.rows[0];
   }
 
 
+
+
   @Delete(':id')
-  async remove(@Param('id') id: string) {
-    await this.db.query(
-      'DELETE FROM notes WHERE id = $1',
-      [id],
+  async remove(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req,
+  ) {
+
+
+    const result = await this.db.query(
+      `DELETE FROM notes
+       WHERE id = $1
+       AND user_id = $2`,
+      [
+        id,
+        req.user.sub,
+      ],
     );
+
+
+    if (result.rowCount === 0) {
+      throw new NotFoundException(
+        'Notița nu există',
+      );
+    }
+
 
     return {
       deleted: true,
     };
   }
+
 }
