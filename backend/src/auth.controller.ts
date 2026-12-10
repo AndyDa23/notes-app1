@@ -1,4 +1,10 @@
-import { BadRequestException, Body, Controller, Post, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Post,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { createToken } from './auth';
 import { DbService } from './db.service';
 
@@ -9,29 +15,61 @@ export class AuthController {
   @Post('register')
   async register(@Body() body: { username: string; password: string }) {
     if (!body.username || !body.password) {
-      throw new BadRequestException('Completează utilizatorul și parola');
+      throw new BadRequestException(
+        'Completează utilizatorul și parola',
+      );
     }
+
     try {
       const result = await this.db.query(
         'INSERT INTO users (username, password) VALUES ($1, $2) RETURNING id, username',
         [body.username, body.password],
       );
+
       const user = result.rows[0];
-      return { token: createToken(user), username: user.username };
-    } catch {
+
+      return {
+        token: createToken(user),
+        username: user.username,
+      };
+    } catch (err) {
+      console.error(err);
       throw new BadRequestException('Utilizatorul există deja');
     }
   }
 
   @Post('login')
   async login(@Body() body: { username: string; password: string }) {
-    const result = await this.db.query(
-      `SELECT id, username FROM users WHERE username = '${body.username}' AND password = '${body.password}'`,
-    );
-    if (result.rows.length === 0) {
-      throw new UnauthorizedException('Utilizator sau parolă greșită');
+    if (!body.username || !body.password) {
+      throw new BadRequestException(
+        'Completează utilizatorul și parola',
+      );
     }
-    const user = result.rows[0];
-    return { token: createToken(user), username: user.username };
+
+    try {
+      const result = await this.db.query(
+        'SELECT id, username FROM users WHERE username = $1 AND password = $2',
+        [body.username, body.password],
+      );
+
+      if (result.rows.length === 0) {
+        throw new UnauthorizedException('Date incorecte');
+      }
+
+      const user = result.rows[0];
+
+      return {
+        token: createToken(user),
+        username: user.username,
+      };
+    } catch (err) {
+      console.error(err);
+
+      if (err instanceof UnauthorizedException) {
+        throw err;
+      }
+
+      throw new BadRequestException('Internal server error');
+    }
   }
 }
